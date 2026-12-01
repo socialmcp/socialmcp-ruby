@@ -5,6 +5,7 @@ require "stringio"
 require "tmpdir"
 require "pp"
 require "tempfile"
+require "yaml"
 
 class ClientTestCase < Minitest::Test
   include PostFixture
@@ -55,6 +56,61 @@ class ClientTest < ClientTestCase
     refute_includes @client.inspect, "smcp_test"
     refute_includes @client.posts.inspect, "smcp_test"
     refute_includes PP.pp(@client.media, +""), "smcp_test"
+  end
+
+  def test_own_headers_win_over_default_headers
+    client = SocialMCP::Client.new(
+      api_key: "smcp_test", base_url: @api.url,
+      default_headers: { "user-agent" => "mine/1", "X-SOCIALMCP-CLIENT" => "other/1",
+                         "Authorization" => "Bearer stolen", "X-Request-Source" => "billing" }
+    )
+    @api.on("GET", "/api/v1/me", { body: { user: { id: "u1" } } })
+    client.me
+    h = seen[0].headers
+
+    assert_equal "Bearer smcp_test", h["authorization"]
+    assert_equal "socialmcp-ruby/#{SocialMCP::VERSION}", h["user-agent"]
+    assert_equal "ruby/#{SocialMCP::VERSION}", h["x-socialmcp-client"]
+    assert_equal "billing", h["x-request-source"]
+  end
+
+  def test_the_key_never_shows_in_dumps_of_the_client_or_its_resources
+    [@client, @client.posts, @client.media].each do |object|
+      refute_includes YAML.dump(object), "smcp_test"
+      dumped = begin
+        Marshal.dump(object)
+      rescue TypeError
+        ""
+      end
+
+      refute_includes dumped, "smcp_test"
+      refute_includes object.instance_variables.map { |v| object.instance_variable_get(v).inspect }.join, "smcp_test"
+    end
+  end
+
+  def test_an_upload_link_does_not_show_when_the_upload_is_printed
+    up = SocialMCP::Upload.new("id" => "upl_1", "uploadUrl" => "https://up.example/u/upl_1?sig=secret", "parts" => 1)
+
+    [up.inspect, up.to_s, String(up), PP.pp(up, +""), [up].inspect].each do |shown|
+      refute_includes shown, "secret"
+      assert_includes shown, "upl_1"
+    end
+    assert_equal "https://up.example/u/upl_1?sig=secret", up.upload_url
+  end
+
+  def test_a_key_with_a_line_break_is_refused_without_showing_it
+    err = assert_raises(SocialMCP::Error) do
+      SocialMCP::Client.new(api_key: "smcp_se\ncret", base_url: @api.url).me
+    end
+
+    refute_includes err.message, "cret"
+    assert_includes err.message, "line break"
+    assert_empty seen
+    assert_equal "Bearer smcp_padded", lambda {
+      @api.on("GET", "/api/v1/me", { body: { user: { id: "u1" } } })
+      SocialMCP::Client.new(api_key: " smcp_padded\n", base_url: @api.url).me
+      seen[0].headers["authorization"]
+    }.call
   end
 
   def test_explains_text_that_is_not_utf8_without_sending_it
@@ -274,6 +330,37 @@ class ResourcesTest < ClientTestCase
     assert_equal "c2", page.next_cursor
     assert_equal({ "from" => "2030-01-01T00:00:00.000Z", "limit" => "1" }, seen.last.query)
   end
+
+  def test_list_all_stops_on_an_empty_next_cursor
+    @api.on("GET", "/api/v1/posts", { body: { posts: [post_json(id: "a")], nextCursor: "" } })
+
+    assert_equal %w[a], @client.posts.list_all.map(&:id)
+    refute(seen.any? { |s| s.query.key?("cursor") }, "an empty cursor is the last page, not a cursor to send")
+  end
+
+  def test_lists_posts_changed_since_a_time_on_every_page
+    @api.on("GET", "/api/v1/posts") do |s, res|
+      case s.query["cursor"]
+      when nil then res.reply(200, { posts: [post_json(id: "a", updatedAt: "2030-01-01T10:00:00.000Z")],
+                                     nextCursor: "c2" })
+      when "c2" then res.reply(200, { posts: [post_json(id: "b", updatedAt: "2030-01-01T11:00:00.000Z")],
+                                      nextCursor: nil })
+      end
+    end
+    since = Time.utc(2030, 1, 1, 9, 30)
+    posts = @client.posts.list_all(updated_since: since, status: %w[published failed]).to_a
+
+    assert_equal %w[a b], posts.map(&:id)
+    assert_equal "2030-01-01T10:00:00.000Z", posts[0].updated_at
+    assert_equal [{ "updatedSince" => "2030-01-01T09:30:00.000Z", "status" => "published,failed" },
+                  { "updatedSince" => "2030-01-01T09:30:00.000Z", "status" => "published,failed", "cursor" => "c2" }],
+                 seen.map(&:query).uniq
+
+    @client.posts.list(updated_since: DateTime.new(2030, 1, 1, 9, 30, 0, "+05:00"))
+    @client.posts.list(updated_since: "2030-01-01T09:30:00Z")
+
+    assert_equal(%w[2030-01-01T04:30:00.000Z 2030-01-01T09:30:00Z], seen.last(2).map { |s| s.query["updatedSince"] })
+  end
 end
 
 class ErrorsTest < ClientTestCase
@@ -315,6 +402,40 @@ class ErrorsTest < ClientTestCase
     assert_equal "unknown", err.code
     assert_equal "Not here", err.message
     assert_nil err.details
+  end
+
+  def test_a_2xx_answer_that_is_not_json_is_a_base_error_and_is_not_retried
+    @api.on("GET", "/api/v1/me") { |_, res| res.reply(200, "<html>Proxy login</html>", "content-type" => "text/html") }
+    err = assert_raises(SocialMCP::Error) { @client.me }
+
+    assert_instance_of SocialMCP::Error, err
+    assert_includes err.message, "Proxy login"
+    assert_equal 1, seen.length
+  end
+
+  def test_an_answer_missing_its_list_or_object_is_a_base_error
+    @api.on("GET", "/api/v1/networks", { body: {} })
+    @api.on("GET", "/api/v1/accounts", { body: { accounts: nil } })
+    @api.on("GET", "/api/v1/posting-times/open", { body: [] })
+    @api.on("GET", "/api/v1/posting-times/next", { body: { next: "soon" } })
+    @api.on("GET", "/api/v1/posts", { body: { nextCursor: nil } })
+    @api.on("GET", "/api/v1/posts/pst_1") { |_, res| res.reply(200, "") }
+    @api.on("GET", "/api/v1/me", { body: [1, 2] })
+
+    calls = {
+      "networks" => -> { @client.networks.list },
+      "accounts" => -> { @client.accounts.list },
+      "open" => -> { @client.posting_times.open(from: "a", to: "b") },
+      "next" => -> { @client.posting_times.next(accounts: %w[acc_1]) },
+      "posts" => -> { @client.posts.list_all.to_a },
+      "post" => -> { @client.posts.get("pst_1") },
+      "me" => -> { @client.me }
+    }
+    calls.each do |name, call|
+      err = assert_raises(SocialMCP::Error, name) { call.call }
+
+      assert_instance_of SocialMCP::Error, err, name
+    end
   end
 end
 
@@ -399,6 +520,37 @@ class RetriesTest < ClientTestCase
     port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
     client = SocialMCP::Client.new(api_key: "k", base_url: "http://127.0.0.1:#{port}/api/v1", max_retries: 0)
     assert_raises(SocialMCP::APIConnectionError) { client.me }
+  end
+
+  def test_a_retry_after_that_is_not_a_finite_number_falls_back_to_backoff
+    %w[Infinity 1e400].each do |value|
+      @api.on("GET", "/api/v1/me", { status: 503, headers: { "retry-after" => value } }, times: 1)
+    end
+    @api.on("GET", "/api/v1/me", { body: { user: { id: "u1" } } })
+    started = now
+
+    assert_equal "u1", @client.me.user.id
+    assert_equal 3, seen.length
+    # Backoff is 0.5 s then 1 s (each up to 25% less), never 60 s a try.
+    assert_operator now - started, :>=, 1.1
+    assert_operator now - started, :<, 5
+  end
+
+  def test_the_timeout_covers_reading_the_body
+    body = JSON.generate({ user: { id: "u1" } })
+    @api.on("GET", "/api/v1/me") do |_, res|
+      res.socket.write("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n" \
+                       "content-length: #{body.bytesize}\r\nconnection: close\r\n\r\n")
+      body.each_char do |c|
+        res.socket.write(c)
+        sleep 0.1
+      end
+      res.destroy
+    end
+    started = now
+
+    assert_raises(SocialMCP::APITimeoutError) { @client.me(request_options: { timeout: 0.5, max_retries: 0 }) }
+    assert_operator now - started, :<, 1.2, "a body sent a byte at a time still ends at the timeout"
   end
 
   private
@@ -554,6 +706,57 @@ class MediaUploadTest < ClientTestCase
     end
   ensure
     reader&.close
+  end
+
+  def test_refuses_an_empty_file_before_any_request
+    err = assert_raises(SocialMCP::Error) { @client.media.upload(StringIO.new(""), filename: "blank.png") }
+
+    assert_includes err.message, "empty"
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "blank.mp4")
+      File.binwrite(path, "")
+      assert_raises(SocialMCP::Error) { @client.media.upload(path) }
+    end
+    assert_empty seen
+  end
+
+  def test_refuses_an_upload_link_that_does_not_fit_the_file
+    links = [
+      { size: 99, partSize: 10, parts: 1 },  # for another file
+      { size: 25, partSize: 10, parts: 2 },  # parts don't cover the file
+      { size: 25, partSize: 0, parts: 3 },   # no part size
+      { size: 25, partSize: 10, parts: "3" } # not a number
+    ]
+    links.each do |link|
+      @api.on("POST", "/api/v1/uploads", { status: 201, body: link.merge(id: "upl_x", mediaId: "med_x",
+                                                                         uploadUrl: "#{@api.origin}/u/upl_x") },
+              times: 1)
+      err = assert_raises(SocialMCP::Error, link.inspect) do
+        @client.media.upload(StringIO.new("x" * 25), filename: "clip.mp4")
+      end
+
+      assert_instance_of SocialMCP::Error, err
+      assert_includes err.message, "doesn't fit"
+    end
+    assert_equal ["POST /api/v1/uploads"] * 4, seen.map { |r| "#{r.verb} #{r.path}" }, "no part is sent"
+  end
+
+  def test_video_parts_get_ten_minutes_unless_the_upload_has_its_own_timeout
+    client = SocialMCP::Client.new(api_key: "smcp_test", base_url: @api.url, timeout: 0.3, max_retries: 0)
+    @api.on("POST", "/api/v1/uploads") do |_, res|
+      res.reply(201, { id: "upl_7", mediaId: "med_7", size: 4, partSize: 4, parts: 1,
+                       uploadUrl: "#{@api.origin}/u/upl_7", expiresAt: "z" })
+    end
+    @api.on("PUT", "/u/upl_7/parts/1") do |_, res|
+      sleep 0.6 # a slow uplink: longer than the client's timeout
+      res.reply(200, {})
+    end
+    @api.on("POST", "/u/upl_7/complete", { body: { id: "med_7" } })
+
+    assert_equal "med_7", client.media.upload(StringIO.new("moov"), filename: "a.mp4").id
+    assert_raises(SocialMCP::APITimeoutError) do
+      client.media.upload(StringIO.new("moov"), filename: "a.mp4", request_options: { timeout: 0.3 })
+    end
   end
 
   def test_rejects_something_it_cannot_read

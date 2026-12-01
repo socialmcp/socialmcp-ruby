@@ -12,6 +12,9 @@ module SocialMCP
       }.freeze
       # Types that say nothing about the file (browsers send these for .mov and .mp4 often enough).
       GENERIC_TYPES = ["", "application/octet-stream", "binary/octet-stream"].freeze
+      # Each video part, and putting the video together, gets this long (or the client's timeout if
+      # longer) unless the upload has its own timeout: slow uplinks need minutes for a part.
+      PART_TIMEOUT = 600
 
       # Add an image or video from a public https link (Dropbox and Google Drive share links work too).
       # @return [SocialMCP::Media]
@@ -37,6 +40,8 @@ module SocialMCP
       def upload(file, alt: nil, filename: nil, content_type: nil, request_options: {})
         src = Source.new(file, filename: filename, content_type: content_type)
         begin
+          raise Error, "#{src.name} is empty (0 bytes): there is nothing to upload." unless src.size.positive?
+
           if !src.type.start_with?("video/") && src.size <= IMAGE_LIMIT
             upload_image(src, alt, request_options)
           else
@@ -69,13 +74,29 @@ module SocialMCP
 
       def upload_in_parts(src, alt, request_options)
         up = @client.uploads.create(size: src.size, alt: alt, request_options: request_options)
+        check_upload(up, src.size)
+        part_options = { timeout: [@client.timeout, PART_TIMEOUT].max }.merge(request_options || {})
         (1..up.parts).each do |n|
           start = (n - 1) * up.part_size
           length = [up.part_size, src.size - start].min
           request(:put, "", url: "#{up.upload_url}/parts/#{n}", raw: -> { src.part(start, length) },
-                            raw_size: length, request_options: request_options)
+                            raw_size: length, request_options: part_options)
         end
-        SocialMCP::Media.new(request(:post, "", url: "#{up.upload_url}/complete", request_options: request_options))
+        SocialMCP::Media.new(request(:post, "", url: "#{up.upload_url}/complete", request_options: part_options))
+      end
+
+      # The upload link must be for this file: its parts have to cover it exactly, or the video would
+      # be cut or padded.
+      def check_upload(upload, size)
+        part_size = upload[:part_size]
+        parts = upload[:parts]
+        fits = upload[:size] == size && part_size.is_a?(Integer) && part_size.positive? &&
+               parts.is_a?(Integer) && parts == (size + part_size - 1) / part_size
+        return if fits
+
+        raise Error, "The upload link doesn't fit this file (#{size} bytes): it is for " \
+                     "#{upload[:size].inspect} bytes in #{parts.inspect} parts of #{part_size.inspect}. " \
+                     "Nothing was sent."
       end
 
       # @api private

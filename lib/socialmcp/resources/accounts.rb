@@ -6,7 +6,7 @@ module SocialMCP
       # Your connected social accounts.
       # @return [Array<Account>]
       def list(request_options: {})
-        request(:get, "/accounts", request_options: request_options)["accounts"].map { |a| Account.new(a) }
+        list_of(request(:get, "/accounts", request_options: request_options), "accounts").map { |a| Account.new(a) }
       end
 
       # Change an account's settings.

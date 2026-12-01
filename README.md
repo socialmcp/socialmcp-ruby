@@ -117,6 +117,12 @@ client.posts.list_all(status: %w[failed missed]).each do |post|
 end
 
 client.posts.list_all.first(10) # fetches just what it needs
+
+# Catch every post that published or failed since you last checked
+client.posts.list_all(updated_since: last_checked_at).each do |post|
+  notify(post) if %w[published failed].include?(post.status)
+  last_checked_at = post.updated_at # oldest change first, so this is where to pick up next time
+end
 ```
 
 ### Edit, cancel, delete

@@ -5,6 +5,7 @@ require "net/http"
 require "openssl"
 require "securerandom"
 require "time"
+require "timeout"
 require "uri"
 
 require_relative "socialmcp/version"

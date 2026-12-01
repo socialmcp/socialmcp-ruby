@@ -22,6 +22,8 @@ module SocialMCP
 
     # @param data [Hash] the JSON object as parsed (camelCase String keys)
     def initialize(data = {})
+      raise Error, "SocialMCP's answer isn't a JSON object: #{data.to_json[0, 200]}" unless data.is_a?(Hash)
+
       @data = {}
       @keys = {}
       data.each do |key, value|

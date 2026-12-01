@@ -19,26 +19,33 @@ module SocialMCP
         CreatedPost.new(request(:post, "/posts", body: params, request_options: request_options))
       end
 
-      # One page of posts. Newest first; with +from+ (a calendar range), earliest first.
+      # One page of posts. Newest first; with +from+ (a calendar range), earliest first; with
+      # +updated_since+, the least recently changed first.
       #
       # @param status [String, Array<String>, nil] e.g. "scheduled" or %w[failed missed]
+      # @param updated_since [Time, DateTime, String, nil] only posts changed (edited, moved, published,
+      #   failed...) at or after this time. Pass the updated_at of the last post you saw.
       # @param limit [Integer, nil] 1-500
       # @return [PostPage]
-      def list(from: nil, to: nil, status: nil, limit: nil, cursor: nil, request_options: {})
+      def list(from: nil, to: nil, updated_since: nil, status: nil, limit: nil, cursor: nil, request_options: {})
         query = {
           from: Util.iso8601(from),
           to: Util.iso8601(to),
+          updatedSince: Util.iso8601(updated_since),
           status: status.is_a?(Array) ? status.join(",") : status&.to_s,
           limit: limit,
           cursor: cursor
         }
-        PostPage.new(request(:get, "/posts", query: query, request_options: request_options))
+        res = request(:get, "/posts", query: query, request_options: request_options)
+        list_of(res, "posts")
+        PostPage.new(res)
       end
 
       # Every post matching the filters, fetching pages only as you go.
       #
       #   client.posts.list_all(status: %w[failed missed]).each { |post| client.posts.retry(post.id) }
       #   client.posts.list_all.first(10)
+      #   client.posts.list_all(updated_since: last_check).each { |post| puts "#{post.id}: #{post.status}" }
       #
       # @return [Enumerator<Post>] (or yields each post when given a block)
       def list_all(request_options: {}, **params, &block)

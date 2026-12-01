@@ -6,7 +6,8 @@ module SocialMCP
       # Networks you can post to, with their character and image limits.
       # @return [Array<NetworkInfo>]
       def list(request_options: {})
-        request(:get, "/networks", request_options: request_options)["networks"].map { |n| NetworkInfo.new(n) }
+        res = request(:get, "/networks", request_options: request_options)
+        list_of(res, "networks").map { |n| NetworkInfo.new(n) }
       end
     end
   end

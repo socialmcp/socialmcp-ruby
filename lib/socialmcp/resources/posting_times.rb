@@ -23,7 +23,7 @@ module SocialMCP
       def open(from:, to:, request_options: {})
         query = { from: Util.iso8601(from), to: Util.iso8601(to) }
         res = request(:get, "/posting-times/open", query: query, request_options: request_options)
-        res["open"].map { |t| OpenPostingTime.new(t) }
+        list_of(res, "open").map { |t| OpenPostingTime.new(t) }
       end
 
       # The next open slot of each account, as posts.create(posting_time: "next") would use them.
@@ -33,7 +33,7 @@ module SocialMCP
       def next(accounts:, units: nil, request_options: {})
         query = { accounts: Array(accounts).join(","), units: units }
         res = request(:get, "/posting-times/next", query: query, request_options: request_options)
-        res["next"].map { |t| OpenPostingTime.new(t) }
+        list_of(res, "next").map { |t| OpenPostingTime.new(t) }
       end
     end
   end

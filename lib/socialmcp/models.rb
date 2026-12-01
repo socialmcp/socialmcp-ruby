@@ -43,9 +43,11 @@ module SocialMCP
            :attempts, :next_attempt_at, :published_at, parts: Part
   end
 
-  # A post and its result on each network.
+  # A post and its result on each network. +updated_at+ is the last time anything about it changed
+  # (edited, moved, published, failed...). +created_via+ is where it was made: api, mcp, dashboard,
+  # cli, n8n, make...
   class Post < Model
-    fields :id, :status, :kind, :scheduled_at, :slot_at, :split_from, :published_at, :created_via,
+    fields :id, :status, :kind, :scheduled_at, :slot_at, :split_from, :published_at, :updated_at, :created_via,
            :created_by_agent, :needs_approval, parts: Part, targets: Target
   end
 
@@ -78,6 +80,14 @@ module SocialMCP
   # A started video upload (see Media#upload, which does the whole thing).
   class Upload < Model
     fields :id, :media_id, :size, :part_size, :parts, :upload_url, :expires_at
+
+    # The upload link is a permission (anyone with it can send the parts), so printing hides it.
+    def inspect
+      shown = to_h
+      shown[:upload_url] = "[hidden]" if shown.key?(:upload_url)
+      "#<#{self.class.name} #{shown.inspect}>"
+    end
+    alias to_s inspect
   end
 
   # Who you are, your settings, connected accounts, and your plan with what you've used.

@@ -49,8 +49,11 @@ module SocialMCP
         raise Error, "No API key. Pass api_key: or set the SOCIALMCP_API_KEY environment variable. " \
                      "Create a key at #{KEYS_URL}"
       end
+      # Net::HTTP would put the whole header, key included, in its error message.
+      raise Error, "The API key has a line break or another control character in it." if api_key.match?(/[[:cntrl:]]/)
 
-      @api_key = api_key
+      # Kept in a closure, not an instance variable, so inspect, pp, YAML and Marshal never show it.
+      @authorization = -> { "Bearer #{api_key}" }
       @base_url = (presence(base_url) || presence(ENV.fetch("SOCIALMCP_BASE_URL", nil)) || DEFAULT_BASE_URL)
                   .sub(%r{/+\z}, "")
       @timeout = timeout
@@ -114,7 +117,8 @@ module SocialMCP
     private
 
     def presence(value)
-      value.nil? || value.to_s.empty? ? nil : value.to_s
+      value = value.to_s.strip
+      value.empty? ? nil : value
     end
 
     def perform(uri, method, timeout)
@@ -126,7 +130,9 @@ module SocialMCP
       http.max_retries = 0 # retries are ours, with backoff
       req = Net::HTTPGenericRequest.new(method.to_s.upcase, method != :get, true, uri.request_uri)
       yield req
-      http.start { |conn| conn.request(req) }
+      # The socket timeouts bound each read and write; this bounds the whole attempt, body included,
+      # so a server sending a byte at a time can't hold the request open.
+      Timeout.timeout(timeout) { http.start { |conn| conn.request(req) } }
     end
 
     def fill(req, method, upload_link:, body: nil, form: nil, raw: nil, raw_size: nil)
@@ -164,10 +170,11 @@ module SocialMCP
       # Upload links take no key and no extra headers: the link is the permission.
       return if upload_link
 
+      # Default headers first, so they never replace the SDK's own (header names ignore case).
+      @default_headers.each { |k, v| req[k] = v }
       req["User-Agent"] = "socialmcp-ruby/#{VERSION}"
       req["X-SocialMCP-Client"] = "ruby/#{VERSION}"
-      @default_headers.each { |k, v| req[k] = v }
-      req["Authorization"] = "Bearer #{@api_key}"
+      req["Authorization"] = @authorization.call
     end
 
     def parse(body)

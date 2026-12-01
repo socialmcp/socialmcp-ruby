@@ -67,7 +67,7 @@ module SocialMCP
     def self.field_types: () -> Hash[Symbol, singleton(Model)?]
     def self.fields: (*Symbol names, **singleton(Model) nested) -> void
 
-    def initialize: (?Hash[String | Symbol, untyped] data) -> void
+    def initialize: (?untyped data) -> void
     def []: (String | Symbol name) -> untyped
     def key?: (String | Symbol name) -> bool
     alias has_key? key?
@@ -168,6 +168,7 @@ module SocialMCP
     def slot_at: () -> String?
     def split_from: () -> String?
     def published_at: () -> String?
+    def updated_at: () -> String
     def created_via: () -> String
     def created_by_agent: () -> String?
     def needs_approval: () -> bool
@@ -216,6 +217,8 @@ module SocialMCP
     def parts: () -> Integer
     def upload_url: () -> String
     def expires_at: () -> String
+    def inspect: () -> String
+    alias to_s inspect
   end
 
   class Me < Model
@@ -281,6 +284,7 @@ module SocialMCP
       private
 
       def request: (Symbol method, String path, ?request_options: request_options, **untyped args) -> untyped
+      def list_of: (untyped response, String key) -> Array[untyped]
       def escape: (String | Symbol id) -> String
     end
 
@@ -311,7 +315,7 @@ module SocialMCP
 
     class Posts < Base
       def create: (?request_options: request_options, **untyped params) -> CreatedPost
-      def list: (?from: time_input?, ?to: time_input?, ?status: String | Symbol | Array[String | Symbol] | nil, ?limit: Integer?, ?cursor: String?, ?request_options: request_options) -> PostPage
+      def list: (?from: time_input?, ?to: time_input?, ?updated_since: time_input?, ?status: String | Symbol | Array[String | Symbol] | nil, ?limit: Integer?, ?cursor: String?, ?request_options: request_options) -> PostPage
       def list_all: (?request_options: request_options, **untyped params) -> Enumerator[Post, void]
                   | (?request_options: request_options, **untyped params) { (Post) -> void } -> void
       def get: (String id, ?request_options: request_options) -> Post
@@ -329,6 +333,7 @@ module SocialMCP
       IMAGE_LIMIT: Integer
       TYPES: Hash[String, String]
       GENERIC_TYPES: Array[String]
+      PART_TIMEOUT: Integer
 
       def create: (url: String, ?alt: String?, ?request_options: request_options) -> SocialMCP::Media
       def upload: (String | Pathname | IO | StringIO | _UploadIO file, ?alt: String?, ?filename: String?, ?content_type: String?, ?request_options: request_options) -> SocialMCP::Media
@@ -337,6 +342,7 @@ module SocialMCP
 
       def upload_image: (Source src, String? alt, request_options request_options) -> SocialMCP::Media
       def upload_in_parts: (Source src, String? alt, request_options request_options) -> SocialMCP::Media
+      def check_upload: (Upload upload, Integer size) -> void
 
       interface _UploadIO
         def read: (*untyped) -> String?

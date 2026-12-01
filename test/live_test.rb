@@ -47,9 +47,17 @@ class LiveTest < Minitest::Test
     assert_equal again.id, repeat.id
 
     begin
+      # A second of slack for clocks and rounding: the API and this machine may not agree to the millisecond.
+      before_edit = Time.now - 1
       edited = @client.posts.update(created.id, text: "SDK live test, edited")
 
       assert_equal "SDK live test, edited", edited.parts.first.text
+      assert_operator Time.iso8601(edited.updated_at), :>=, before_edit
+
+      changed = @client.posts.list_all(updated_since: before_edit).to_a
+
+      assert_includes changed.map(&:id), created.id
+      assert_equal "SDK live test, edited", changed.find { |p| p.id == created.id }.parts.first.text
 
       found = @client.posts.list_all(from: at - 86_400, to: at + 86_400).map(&:id)
 
