@@ -1,0 +1,366 @@
+module SocialMCP
+  VERSION: String
+
+  type time_input = String | Time | _ToTime
+  interface _ToTime
+    def to_time: () -> Time
+  end
+
+  type request_options = { ?timeout: Numeric, ?max_retries: Integer }
+
+  class Error < StandardError
+  end
+
+  class APIError < Error
+    attr_reader status: Integer?
+    attr_reader code: String
+    attr_reader details: Hash[String, untyped]?
+    attr_reader headers: Hash[String, String]
+
+    def initialize: (?String? message, ?status: Integer?, ?code: String, ?details: Hash[String, untyped]?, ?headers: Hash[String, String]) -> void
+    def self.from_response: (Integer status, String? body, Hash[String, String] headers) -> APIError
+    def self.class_for: (Integer status) -> singleton(APIError)
+  end
+
+  class BadRequestError < APIError
+  end
+  class AuthenticationError < APIError
+  end
+  class PermissionDeniedError < APIError
+  end
+  class NotFoundError < APIError
+  end
+  class ConflictError < APIError
+  end
+  class GoneError < APIError
+  end
+  class PayloadTooLargeError < APIError
+  end
+  class UnsupportedMediaTypeError < APIError
+  end
+  class UnprocessableEntityError < APIError
+  end
+  class RateLimitError < APIError
+  end
+  class InternalServerError < APIError
+  end
+
+  class APIConnectionError < Error
+  end
+
+  class APITimeoutError < APIConnectionError
+  end
+
+  module Util
+    ID_KEYED: Array[String]
+
+    def self?.camelize: (String | Symbol key) -> String
+    def self?.underscore: (String | Symbol key) -> String
+    def self?.to_wire: (untyped value, ?keep_keys: bool) -> untyped
+    def self?.time?: (untyped value) -> bool
+    def self?.iso8601: (nil) -> nil
+                     | (time_input value) -> String
+  end
+
+  # An object the API returned, with snake_case readers. Unknown fields are kept.
+  class Model
+    def self.field_types: () -> Hash[Symbol, singleton(Model)?]
+    def self.fields: (*Symbol names, **singleton(Model) nested) -> void
+
+    def initialize: (?Hash[String | Symbol, untyped] data) -> void
+    def []: (String | Symbol name) -> untyped
+    def key?: (String | Symbol name) -> bool
+    alias has_key? key?
+    def keys: () -> Array[Symbol]
+    def dig: (String | Symbol name, *untyped rest) -> untyped
+    def to_h: () -> Hash[Symbol, untyped]
+    alias to_hash to_h
+    def to_json: (*untyped args) -> String
+    def raw: () -> Hash[String, untyped]
+    def ==: (untyped other) -> bool
+    alias eql? ==
+    def hash: () -> Integer
+    def inspect: () -> String
+    alias to_s inspect
+    def method_missing: (Symbol name, *untyped args) ?{ (*untyped) -> untyped } -> untyped
+    def respond_to_missing?: (Symbol | String name, ?bool include_private) -> bool
+
+    private
+
+    def resolve: (String | Symbol name) -> String
+    def wrap: (untyped value, singleton(Model) klass) -> untyped
+    def plain: (untyped value) -> untyped
+    def unwrap: (untyped value) -> untyped
+  end
+
+  class NetworkInfo < Model
+    def id: () -> String
+    def name: () -> String
+    def character_limit: () -> Integer
+    def threads: () -> bool
+    def max_images: () -> Integer
+  end
+
+  class Settings < Model
+    def timezone: () -> String
+    def locale: () -> String
+    def late_policy: () -> String
+    def linkedin_threads: () -> String
+    def default_networks: () -> Array[String]?
+    def approval_mode: () -> String
+  end
+
+  class PostingTime < Model
+    def time: () -> String
+    def days: () -> Array[String]
+  end
+
+  class Account < Model
+    def id: () -> String
+    def network: () -> String
+    def username: () -> String?
+    def display_name: () -> String?
+    def avatar_url: () -> String?
+    def status: () -> String
+    def token_expires_at: () -> String?
+    def connected_at: () -> String
+    def x: () -> Model?
+    def posting_times: () -> Array[PostingTime]?
+  end
+
+  class Link < Model
+    def url: () -> String
+    def expires_at: () -> String
+  end
+
+  class OpenPostingTime < Model
+    def at: () -> String
+    def account_ids: () -> Array[String]
+  end
+
+  class Part < Model
+    def text: () -> String
+    def media_ids: () -> Array[String]?
+  end
+
+  class Target < Model
+    def id: () -> String
+    def account_id: () -> String
+    def network: () -> String
+    def account: () -> String?
+    def status: () -> String
+    def parts: () -> Array[Part]
+    def tiktok: () -> Model?
+    def url: () -> String?
+    def parts_published: () -> Integer
+    def error: () -> Model?
+    def attempts: () -> Integer
+    def next_attempt_at: () -> String?
+    def published_at: () -> String?
+  end
+
+  class Post < Model
+    def id: () -> String
+    def status: () -> String
+    def kind: () -> String
+    def parts: () -> Array[Part]
+    def scheduled_at: () -> String
+    def slot_at: () -> String?
+    def split_from: () -> String?
+    def published_at: () -> String?
+    def created_via: () -> String
+    def created_by_agent: () -> String?
+    def needs_approval: () -> bool
+    def targets: () -> Array[Target]
+  end
+
+  class CreatedPost < Post
+    def also_created: () -> Array[Post]?
+  end
+
+  class PostPage < Model
+    def posts: () -> Array[Post]
+    def next_cursor: () -> String?
+  end
+
+  class LiveCopy < Model
+    def network: () -> String
+    def account_id: () -> String
+    def url: () -> String?
+  end
+
+  class DeletedPost < Model
+    def deleted: () -> bool
+    def deleted_from: () -> Array[LiveCopy]
+    def still_live: () -> Array[LiveCopy]
+  end
+
+  class Media < Model
+    def id: () -> String
+    def mime: () -> String
+    def size: () -> Integer
+    def alt: () -> String?
+    def duration_seconds: () -> Numeric?
+    def width: () -> Integer?
+    def height: () -> Integer?
+    def frame_rate: () -> Numeric?
+    def video_codec: () -> String?
+    def audio_codec: () -> String?
+  end
+
+  class Upload < Model
+    def id: () -> String
+    def media_id: () -> String
+    def size: () -> Integer
+    def part_size: () -> Integer
+    def parts: () -> Integer
+    def upload_url: () -> String
+    def expires_at: () -> String
+  end
+
+  class Me < Model
+    def user: () -> Model
+    def session: () -> Model
+    def settings: () -> Settings
+    def accounts: () -> Array[Account]
+    def connectable_networks: () -> Array[String]
+    def plan: () -> Model
+    def billing: () -> Model?
+  end
+
+  class PostingTimesResult < Model
+    def accounts: () -> Array[Account]
+    def moved: () -> Integer
+    def kept: () -> Integer
+  end
+
+  class Client
+    DEFAULT_BASE_URL: String
+    KEYS_URL: String
+    RETRY_STATUSES: Array[Integer]
+    CONNECTION_ERRORS: Array[singleton(Exception)]
+
+    attr_reader base_url: String
+    attr_reader timeout: Numeric
+    attr_reader max_retries: Integer
+    attr_reader networks: Resources::Networks
+    attr_reader settings: Resources::Settings
+    attr_reader accounts: Resources::Accounts
+    attr_reader posting_times: Resources::PostingTimes
+    attr_reader login_links: Resources::LoginLinks
+    attr_reader posts: Resources::Posts
+    attr_reader media: Resources::Media
+    attr_reader uploads: Resources::Uploads
+
+    def initialize: (?api_key: String?, ?base_url: String?, ?timeout: Numeric, ?max_retries: Integer, ?default_headers: Hash[String, String]) -> void
+    def me: (?request_options: request_options) -> Me
+    def inspect: () -> String
+    def request: (Symbol method, String path, ?query: Hash[Symbol | String, untyped]?, ?url: String?, ?options: request_options?, **untyped payload) -> untyped
+
+    private
+
+    def presence: (untyped value) -> String?
+    def perform: (URI::Generic uri, Symbol method, Numeric timeout) { (Net::HTTPGenericRequest) -> void } -> Net::HTTPResponse
+    def fill: (Net::HTTPGenericRequest req, Symbol method, upload_link: bool, ?body: untyped, ?form: Hash[Symbol, String]?, ?raw: (^() -> _Reader)?, ?raw_size: Integer?) -> void
+    def connection_error: (Exception error, Numeric timeout) -> APIConnectionError
+    def headers_for: (Net::HTTPGenericRequest req, upload_link: bool) -> void
+    def parse: (String? body) -> untyped
+    def backoff: (Integer attempt) -> Float
+    def retry_after: (String? value) -> Numeric?
+  end
+
+  interface _Reader
+    def read: (?Integer? length, ?String? outbuf) -> String?
+  end
+
+  module Resources
+    class Base
+      def initialize: (Client client) -> void
+
+      private
+
+      def request: (Symbol method, String path, ?request_options: request_options, **untyped args) -> untyped
+      def escape: (String | Symbol id) -> String
+    end
+
+    class Networks < Base
+      def list: (?request_options: request_options) -> Array[NetworkInfo]
+    end
+
+    class Settings < Base
+      def get: (?request_options: request_options) -> SocialMCP::Settings
+      def update: (?request_options: request_options, **untyped patch) -> SocialMCP::Settings
+    end
+
+    class Accounts < Base
+      def list: (?request_options: request_options) -> Array[Account]
+      def update: (String id, ?request_options: request_options, **untyped patch) -> Account
+      def connect: (String | Symbol network, ?request_options: request_options) -> Link
+    end
+
+    class PostingTimes < Base
+      def set: (times: Array[Hash[Symbol | String, untyped] | PostingTime], ?accounts: Array[String]?, ?request_options: request_options) -> PostingTimesResult
+      def open: (from: time_input, to: time_input, ?request_options: request_options) -> Array[OpenPostingTime]
+      def next: (accounts: Array[String] | String, ?units: Integer?, ?request_options: request_options) -> Array[OpenPostingTime]
+    end
+
+    class LoginLinks < Base
+      def create: (?path: String?, ?request_options: request_options) -> Link
+    end
+
+    class Posts < Base
+      def create: (?request_options: request_options, **untyped params) -> CreatedPost
+      def list: (?from: time_input?, ?to: time_input?, ?status: String | Symbol | Array[String | Symbol] | nil, ?limit: Integer?, ?cursor: String?, ?request_options: request_options) -> PostPage
+      def list_all: (?request_options: request_options, **untyped params) -> Enumerator[Post, void]
+                  | (?request_options: request_options, **untyped params) { (Post) -> void } -> void
+      def get: (String id, ?request_options: request_options) -> Post
+      def update: (String id, ?request_options: request_options, **untyped patch) -> Post
+      def delete: (String id, ?from_networks: bool?, ?request_options: request_options) -> DeletedPost
+      def cancel: (String id, ?request_options: request_options) -> Post
+      def retry: (String id, ?request_options: request_options) -> Post
+    end
+
+    class Uploads < Base
+      def create: (size: Integer, ?alt: String?, ?request_options: request_options) -> Upload
+    end
+
+    class Media < Base
+      IMAGE_LIMIT: Integer
+      TYPES: Hash[String, String]
+
+      def create: (url: String, ?alt: String?, ?request_options: request_options) -> SocialMCP::Media
+      def upload: (String | Pathname | IO | StringIO | _UploadIO file, ?alt: String?, ?filename: String?, ?content_type: String?, ?request_options: request_options) -> SocialMCP::Media
+
+      private
+
+      def upload_image: (Source src, String? alt, request_options request_options) -> SocialMCP::Media
+      def upload_in_parts: (Source src, String? alt, request_options request_options) -> SocialMCP::Media
+
+      interface _UploadIO
+        def read: (*untyped) -> String?
+      end
+
+      class Source
+        attr_reader size: Integer
+        attr_reader name: String
+        attr_reader type: String
+
+        def initialize: (untyped file, filename: String?, content_type: String?) -> void
+        def read_all: () -> String
+        def part: (Integer start, Integer length) -> PartReader
+        def close: () -> void
+
+        private
+
+        def seekable: (untyped file) -> untyped
+        def name_of: (untyped file) -> String
+        def type_of: (untyped file) -> String
+      end
+
+      class PartReader
+        def initialize: (untyped io, Integer start, Integer length) -> void
+        def read: (?Integer? length, ?String? outbuf) -> String?
+      end
+    end
+  end
+end

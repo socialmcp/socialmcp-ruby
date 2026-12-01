@@ -1,0 +1,9 @@
+# Standard libraries these signatures use (read by rbs collection).
+dependencies:
+  - name: json
+  - name: net-http
+  - name: pathname
+  - name: securerandom
+  - name: tempfile
+  - name: time
+  - name: uri
