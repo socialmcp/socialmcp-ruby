@@ -328,6 +328,7 @@ module SocialMCP
     class Media < Base
       IMAGE_LIMIT: Integer
       TYPES: Hash[String, String]
+      GENERIC_TYPES: Array[String]
 
       def create: (url: String, ?alt: String?, ?request_options: request_options) -> SocialMCP::Media
       def upload: (String | Pathname | IO | StringIO | _UploadIO file, ?alt: String?, ?filename: String?, ?content_type: String?, ?request_options: request_options) -> SocialMCP::Media
@@ -355,7 +356,7 @@ module SocialMCP
 
         def seekable: (untyped file) -> untyped
         def name_of: (untyped file) -> String
-        def type_of: (untyped file) -> String
+        def type_of: (untyped file, String? given) -> String
       end
 
       class PartReader

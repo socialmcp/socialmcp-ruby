@@ -10,6 +10,8 @@ module SocialMCP
         "jpg" => "image/jpeg", "jpeg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp",
         "gif" => "image/gif", "mp4" => "video/mp4", "m4v" => "video/mp4", "mov" => "video/quicktime"
       }.freeze
+      # Types that say nothing about the file (browsers send these for .mov and .mp4 often enough).
+      GENERIC_TYPES = ["", "application/octet-stream", "binary/octet-stream"].freeze
 
       # Add an image or video from a public https link (Dropbox and Google Drive share links work too).
       # @return [SocialMCP::Media]
@@ -92,7 +94,7 @@ module SocialMCP
           end
           @size = @io.size
           @name = filename || name_of(file)
-          @type = content_type || type_of(file)
+          @type = type_of(file, content_type)
         end
 
         def read_all
@@ -134,10 +136,12 @@ module SocialMCP
           "file"
         end
 
-        def type_of(file)
-          if file.respond_to?(:content_type) && file.content_type.is_a?(String) && !file.content_type.empty?
-            return file.content_type
-          end
+        # The type given, or the upload's own (a Rails upload has one), unless it's generic: then the
+        # file name decides, so a .mov a browser called application/octet-stream is sent as a video.
+        def type_of(file, given)
+          given ||= file.content_type if file.respond_to?(:content_type) && file.content_type.is_a?(String)
+          given = given.to_s.strip
+          return given unless GENERIC_TYPES.include?(given.downcase)
 
           TYPES.fetch(File.extname(@name).delete(".").downcase, "application/octet-stream")
         end

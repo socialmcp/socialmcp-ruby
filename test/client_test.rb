@@ -486,6 +486,35 @@ class MediaUploadTest < ClientTestCase
     assert_equal %w[abcd efg], seen.select { |s| s.verb == "PUT" }.map(&:body)
   end
 
+  # Browsers often label a .mov or .mp4 application/octet-stream: the file name decides then.
+  def test_sends_a_small_video_with_a_generic_content_type_through_the_upload_link
+    upload = Struct.new(:io, :original_filename, :content_type) do
+      def read(*args) = io.read(*args)
+      def to_io = io
+    end
+    @api.on("POST", "/api/v1/uploads") do |s, res|
+      res.reply(201, { id: "upl_5", mediaId: "med_5", size: s.json["size"], partSize: 100, parts: 1,
+                       uploadUrl: "#{@api.origin}/u/upl_5", expiresAt: "z" })
+    end
+    @api.on("PUT", "/u/upl_5/parts/1", { body: {} })
+    @api.on("POST", "/u/upl_5/complete", { body: { id: "med_5", mime: "video/quicktime" } })
+
+    from_browser = upload.new(StringIO.new("moov"), "Holiday clip.MOV", "application/octet-stream")
+
+    assert_equal "med_5", @client.media.upload(from_browser).id
+    assert_equal "med_5", @client.media.upload(StringIO.new("moov"), filename: "a.mp4", content_type: "").id
+    calls = seen.map { |r| "#{r.verb} #{r.path}" }
+
+    assert_equal ["POST /api/v1/uploads", "PUT /u/upl_5/parts/1", "POST /u/upl_5/complete"] * 2, calls
+  end
+
+  def test_keeps_a_specific_content_type_it_is_given
+    @api.on("POST", "/api/v1/media", { status: 201, body: { id: "med_6" } })
+    @client.media.upload(StringIO.new("GIF8".b), filename: "anim.bin", content_type: "image/gif")
+
+    assert_includes seen[0].body, "Content-Type: image/gif"
+  end
+
   def test_sends_an_image_over_5_mb_through_the_upload_link
     @api.on("POST", "/api/v1/uploads") do |s, res|
       res.reply(201, { id: "upl_2", mediaId: "med_big", size: s.json["size"], partSize: 8 * 1024 * 1024, parts: 1,
