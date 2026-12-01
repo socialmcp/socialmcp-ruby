@@ -50,7 +50,7 @@ module SocialMCP
       def upload_image(src, alt, request_options)
         boundary = "socialmcp-#{SecureRandom.hex(16)}"
         body = String.new(encoding: Encoding::BINARY)
-        name = src.name.gsub(/[\r\n]/, "").gsub('"', "%22")
+        name = src.name.gsub(/[\r\n]/, "").gsub('"', "%22").b
         body << "--#{boundary}\r\n"
         body << %(Content-Disposition: form-data; name="file"; filename="#{name}"\r\n)
         body << "Content-Type: #{src.type}\r\n\r\n"
@@ -105,7 +105,11 @@ module SocialMCP
         end
 
         def close
-          @io.close if @owned && !@io.closed?
+          return unless @owned
+          # A Tempfile we spooled to: delete it now, not when GC gets to it (it can be 1 GB).
+          return @io.close! if @io.is_a?(Tempfile)
+
+          @io.close unless @io.closed?
         end
 
         private

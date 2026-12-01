@@ -14,7 +14,8 @@ module SocialMCP
       #   idempotency_key, tiktok
       # @return [CreatedPost]
       def create(request_options: {}, **params)
-        params[:idempotency_key] ||= SecureRandom.uuid unless params.key?("idempotencyKey")
+        given = %i[idempotency_key idempotencyKey].any? { |k| params[k] } || params.key?("idempotencyKey")
+        params[:idempotency_key] = SecureRandom.uuid unless given
         CreatedPost.new(request(:post, "/posts", body: params, request_options: request_options))
       end
 

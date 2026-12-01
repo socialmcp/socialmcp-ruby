@@ -262,6 +262,7 @@ module SocialMCP
     def presence: (untyped value) -> String?
     def perform: (URI::Generic uri, Symbol method, Numeric timeout) { (Net::HTTPGenericRequest) -> void } -> Net::HTTPResponse
     def fill: (Net::HTTPGenericRequest req, Symbol method, upload_link: bool, ?body: untyped, ?form: Hash[Symbol, String]?, ?raw: (^() -> _Reader)?, ?raw_size: Integer?) -> void
+    def json: (untyped body) -> String
     def connection_error: (Exception error, Numeric timeout) -> APIConnectionError
     def headers_for: (Net::HTTPGenericRequest req, upload_link: bool) -> void
     def parse: (String? body) -> untyped

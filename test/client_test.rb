@@ -3,6 +3,8 @@
 require "test_helper"
 require "stringio"
 require "tmpdir"
+require "pp"
+require "tempfile"
 
 class ClientTestCase < Minitest::Test
   include PostFixture
@@ -51,6 +53,15 @@ class ClientTest < ClientTestCase
 
   def test_inspect_hides_the_key
     refute_includes @client.inspect, "smcp_test"
+    refute_includes @client.posts.inspect, "smcp_test"
+    refute_includes PP.pp(@client.media, +""), "smcp_test"
+  end
+
+  def test_explains_text_that_is_not_utf8_without_sending_it
+    err = assert_raises(SocialMCP::Error) { @client.posts.create(text: "Caf\xE9".b.force_encoding(Encoding::UTF_8)) }
+
+    assert_includes err.message, "UTF-8"
+    assert_empty seen
   end
 
   private
@@ -160,6 +171,13 @@ class ResourcesTest < ClientTestCase
     assert_equal "application/json", seen[0].headers["content-type"]
   end
 
+  def test_keeps_a_given_idempotency_key_written_in_camel_case
+    @api.on("POST", "/api/v1/posts", { status: 201, body: post_json })
+    @client.posts.create(text: "Hi", idempotencyKey: "mine")
+
+    assert_equal({ "text" => "Hi", "idempotencyKey" => "mine" }, seen[0].json)
+  end
+
   def test_keeps_a_given_idempotency_key_and_passes_posting_time_next
     @api.on("POST", "/api/v1/posts", { status: 201, body: post_json })
     @client.posts.create(text: "Hi", posting_time: "next", idempotency_key: "mine")
@@ -186,6 +204,21 @@ class ResourcesTest < ClientTestCase
       },
       seen[0].json
     )
+  end
+
+  # Leaving accounts out means "default networks" / "every connected account": an empty list must
+  # reach the API as [] (which it refuses), never be dropped.
+  def test_sends_an_empty_account_list_as_is_so_it_never_means_every_account
+    refusal = { status: 422, body: { error: { code: "invalid_request", message: "accounts" } } }
+    @api.on("POST", "/api/v1/posts", refusal)
+    @api.on("PUT", "/api/v1/posting-times", refusal)
+
+    assert_raises(SocialMCP::UnprocessableEntityError) do
+      @client.posts.create(text: "Hi", accounts: [], networks: [], idempotency_key: "k")
+    end
+    assert_raises(SocialMCP::UnprocessableEntityError) { @client.posting_times.set(times: [], accounts: []) }
+    assert_equal({ "text" => "Hi", "accounts" => [], "networks" => [], "idempotencyKey" => "k" }, seen[0].json)
+    assert_equal({ "times" => [], "accounts" => [] }, seen[1].json)
   end
 
   def test_responses_have_snake_case_readers_and_keep_unknown_fields
@@ -338,6 +371,30 @@ class RetriesTest < ClientTestCase
     assert_raises(SocialMCP::APITimeoutError) { @client.me(request_options: { timeout: 0.2, max_retries: 0 }) }
   end
 
+  def test_reports_a_tls_failure_as_a_connection_error_and_retries_it
+    server = TCPServer.new("127.0.0.1", 0)
+    tries = 0
+    thread = Thread.new do
+      loop do
+        socket = server.accept
+        tries += 1
+        socket.readpartial(4096)
+        socket.write("HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n")
+        socket.close
+      end
+    rescue IOError, SystemCallError
+      nil
+    end
+    client = SocialMCP::Client.new(api_key: "k", base_url: "https://127.0.0.1:#{server.addr[1]}/api/v1", max_retries: 1)
+    err = assert_raises(SocialMCP::APIConnectionError) { client.me }
+
+    assert_includes err.message, "SSL"
+    assert_equal 2, tries
+  ensure
+    thread&.kill
+    server&.close
+  end
+
   def test_reports_a_server_that_is_not_there
     port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
     client = SocialMCP::Client.new(api_key: "k", base_url: "http://127.0.0.1:#{port}/api/v1", max_retries: 0)
@@ -440,6 +497,34 @@ class MediaUploadTest < ClientTestCase
 
     assert_equal "med_big", @client.media.upload(big, filename: "big.png").id
     assert_equal (5 * 1024 * 1024) + 1, seen.find { |s| s.verb == "PUT" }.body.bytesize
+  end
+
+  def test_sends_an_image_whose_file_name_is_not_ascii
+    @api.on("POST", "/api/v1/media", { status: 201, body: { id: "med_u" } })
+    name = "Screenshot 2026-12-01 at 9.00.00\u202FAM caf\u00E9 \u{1F319}.png"
+    media = @client.media.upload(StringIO.new("\x89PNG".b), filename: name, alt: "Caf\u00E9 \u{1F319}")
+
+    assert_equal "med_u", media.id
+    assert_includes seen[0].body, %(filename="#{name}").b
+    assert_includes seen[0].body, "\r\n\r\n\x89PNG\r\n".b
+  end
+
+  def test_deletes_its_copy_of_a_stream_it_could_not_rewind
+    @api.on("POST", "/api/v1/media", { status: 201, body: { id: "med_p" } })
+    reader, writer = IO.pipe
+    writer.write("\x89PNG".b)
+    writer.close
+    old_tmpdir = ENV.fetch("TMPDIR", nil)
+    Dir.mktmpdir do |dir|
+      ENV["TMPDIR"] = dir
+      @client.media.upload(reader, filename: "logo.png")
+
+      assert_empty Dir.children(dir), "the temporary copy is deleted right away, not left for GC"
+    ensure
+      ENV["TMPDIR"] = old_tmpdir
+    end
+  ensure
+    reader&.close
   end
 
   def test_rejects_something_it_cannot_read

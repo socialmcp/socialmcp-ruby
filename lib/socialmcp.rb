@@ -2,6 +2,7 @@
 
 require "json"
 require "net/http"
+require "openssl"
 require "securerandom"
 require "time"
 require "uri"

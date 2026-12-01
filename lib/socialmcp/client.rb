@@ -10,7 +10,8 @@ module SocialMCP
     KEYS_URL = "https://getsocialmcp.com/app/settings?section=developers"
     RETRY_STATUSES = [408, 500, 502, 503, 504].freeze
     CONNECTION_ERRORS = [
-      SystemCallError, IOError, EOFError, SocketError, Net::HTTPBadResponse, Net::ProtocolError
+      SystemCallError, IOError, EOFError, SocketError, Net::HTTPBadResponse, Net::ProtocolError,
+      OpenSSL::SSL::SSLError
     ].freeze
 
     # @return [String]
@@ -132,7 +133,7 @@ module SocialMCP
       headers_for(req, upload_link: upload_link)
       if body
         req["Content-Type"] = "application/json"
-        req.body = JSON.generate(Util.to_wire(body))
+        req.body = json(body)
       elsif form
         req["Content-Type"] = form[:content_type]
         req.body = form[:body]
@@ -143,6 +144,13 @@ module SocialMCP
       elsif method != :get
         req["Content-Length"] = "0"
       end
+    end
+
+    def json(body)
+      JSON.generate(Util.to_wire(body))
+    rescue JSON::GeneratorError, EncodingError => e
+      raise Error, "Could not send the request as JSON: #{e.message}. Text must be valid UTF-8 " \
+                   "(convert it with String#encode)."
     end
 
     def connection_error(error, timeout)
