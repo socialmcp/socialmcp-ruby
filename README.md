@@ -3,7 +3,7 @@
 [![Gem Version](https://img.shields.io/gem/v/socialmcp.svg)](https://rubygems.org/gems/socialmcp)
 [![CI](https://github.com/socialmcp/socialmcp-ruby/actions/workflows/ci.yml/badge.svg)](https://github.com/socialmcp/socialmcp-ruby/actions/workflows/ci.yml)
 
-Post and schedule to X, LinkedIn and more from your Ruby app. Write the post once; [SocialMCP](https://getsocialmcp.com) checks it fits every network, threads it where it can, and puts it on your calendar, where you can see and edit it before it goes out.
+Post and schedule to X (Twitter), LinkedIn and more from your Ruby app. Write the post once; [SocialMCP](https://getsocialmcp.com) checks it fits every network, threads it where it can, and puts it on your calendar, where you can see and edit it before it goes out.
 
 - No runtime dependencies: plain `net/http`, Ruby 3.0+
 - Feels like Ruby: keyword arguments, snake_case everywhere, Enumerators for paging
@@ -254,12 +254,33 @@ bundle exec rake rbs_test # the tests with every call checked against sig/
 
 The tests run against a real local HTTP server. To also run the live tests against a SocialMCP API, set `SOCIALMCP_TEST_API_KEY` and `SOCIALMCP_TEST_BASE_URL` (they schedule posts 30 days out and delete them, so nothing is published).
 
+## Common questions
+
+**Do I need my own X or LinkedIn developer app?**
+No. You connect your accounts in [SocialMCP](https://getsocialmcp.com) once, with each network's normal sign-in, and the SDK posts to all of them with one SocialMCP API key. No developer accounts, app reviews or tokens to refresh.
+
+**Which networks can I post to?**
+X (Twitter), LinkedIn and Bluesky today, with more on the way. The API's networks list gives each one's character limit, thread support and images per post.
+
+**What if a post is too long for one network?**
+SocialMCP checks every part against each network's limits before it accepts the post, and the error says which network and part, and by how much. A post written in parts goes out as a thread where the network has threads, and as one post where it doesn't.
+
+**Can I see or change a post before it goes out?**
+Yes. Scheduled posts appear on your SocialMCP calendar, where you can edit, reschedule or cancel them, and the SDK can do the same from your code.
+
+**Is it free?**
+You can start free, no card needed. Paid plans are on the [pricing page](https://getsocialmcp.com/pricing).
+
+**Can an AI agent post for me instead?**
+Yes. Claude, ChatGPT, Cursor and other agents connect to the same account through the [SocialMCP MCP server](https://getsocialmcp.com/docs/mcp), so posts from your agent and from your code land on one calendar.
+
 ## Also available
 
-[Node.js](https://github.com/socialmcp/socialmcp-node) · [Python](https://github.com/socialmcp/socialmcp-python) · [Go](https://github.com/socialmcp/socialmcp-go) · [PHP](https://github.com/socialmcp/socialmcp-php) · [Java](https://github.com/socialmcp/socialmcp-java) · [.NET](https://github.com/socialmcp/socialmcp-dotnet) · [Rust](https://github.com/socialmcp/socialmcp-rust) · [CLI](https://github.com/socialmcp/socialmcp-cli) · [n8n](https://github.com/socialmcp/n8n-nodes-socialmcp) · [MCP server for AI agents](https://getsocialmcp.com/docs/mcp)
+[Node.js](https://github.com/socialmcp/socialmcp-node) · [Python](https://github.com/socialmcp/socialmcp-python) · [Go](https://github.com/socialmcp/socialmcp-go) · [PHP](https://github.com/socialmcp/socialmcp-php) · [Java](https://github.com/socialmcp/socialmcp-java) · [.NET](https://github.com/socialmcp/socialmcp-dotnet) · [Rust](https://github.com/socialmcp/socialmcp-rust) · [CLI](https://github.com/socialmcp/socialmcp-cli) · [n8n](https://github.com/socialmcp/n8n-nodes-socialmcp) · [Make](https://github.com/socialmcp/socialmcp-make) · [MCP server for AI agents](https://getsocialmcp.com/docs/mcp)
 
 ## Links
 
+- [SocialMCP website](https://getsocialmcp.com)
 - [API reference](https://getsocialmcp.com/docs/api)
 - [Changelog](CHANGELOG.md)
 
