@@ -9,8 +9,13 @@ module SocialMCP
       #
       #   client.posts.create(text: "Shipped dark mode today", networks: %w[x linkedin])
       #   client.posts.create(parts: [{ text: "1/2" }, { text: "2/2" }], posting_time: "next")
+      #   client.posts.create(article: { title: "How we did it" }, text: "## Why\n\nIt was **slow**.", networks: %w[x])
       #
-      # @param params [Hash] text, parts, networks, accounts, scheduled_at, posting_time, overrides,
+      # With +article+ ({ title:, cover: }, cover optional) the text is published as an X Article with
+      # that title: the text is its body in Markdown. A part can have +article+ too, in +parts+ and
+      # +overrides+.
+      #
+      # @param params [Hash] text, article, parts, networks, accounts, scheduled_at, posting_time, overrides,
       #   idempotency_key, tiktok
       # @return [CreatedPost]
       def create(request_options: {}, **params)
@@ -69,7 +74,8 @@ module SocialMCP
         Post.new(request(:get, "/posts/#{escape(id)}", request_options: request_options))
       end
 
-      # Edit or reschedule a post that hasn't gone out.
+      # Edit or reschedule a post that hasn't gone out. New +text+ keeps an Article's title and cover;
+      # to change those, send +parts+ with +article+.
       # @param patch [Hash] text, parts, scheduled_at, posting_time, overrides, tiktok
       # @return [Post]
       def update(id, request_options: {}, **patch)

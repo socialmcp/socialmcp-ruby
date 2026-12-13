@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 module SocialMCP
-  # A network you can post to, with its limits.
+  # A network you can post to, with its limits. +documents+: takes a PDF document in a post (LinkedIn
+  # shows it as a carousel). +articles+: has Articles, long-form posts with a title, written in
+  # Markdown (X, for accounts with an X subscription).
   class NetworkInfo < Model
-    fields :id, :name, :character_limit, :threads, :max_images
+    fields :id, :name, :character_limit, :threads, :max_images, :documents, :articles
   end
 
   # Your posting settings.
@@ -16,7 +18,8 @@ module SocialMCP
     fields :time, :days
   end
 
-  # A connected social account.
+  # A connected social account. On X, +x+ has subscription, long_posts, allows_long_posts and
+  # allows_articles (whether the account can publish X Articles: it has an X subscription).
   class Account < Model
     fields :id, :network, :username, :display_name, :avatar_url, :status, :token_expires_at,
            :connected_at, :x, posting_times: PostingTime
@@ -32,9 +35,25 @@ module SocialMCP
     fields :at, :account_ids
   end
 
-  # One post in a thread (or the only one).
+  # Makes a part an X Article: a long-form post with a title, for X accounts with an X subscription.
+  # The part's text is the body in Markdown: # and ## headings, **bold**, *italic*,
+  # ~~strikethrough~~, links, lists, > quotes, --- dividers, code blocks, tables, $$ LaTeX $$, an
+  # uploaded image as ![description](media_id "caption") on its own line, and a link to a post on X
+  # on its own line to embed it. An Article is a single part. Other networks have no Articles: leave
+  # them out, or give them their own version in overrides.
+  #
+  # +title+: up to 300 characters. +cover+: the cover image, an id from media.create / media.upload
+  # (nil when there is none).
+  class Article < Model
+    fields :title, :cover
+  end
+
+  # One post in a thread (or the only one). +text+: for an Article, its body in Markdown.
+  # +media_ids+: ids from media.create / media.upload (images, or one video); for an Article this is
+  # worked out for you: its cover and the images in its text. +article+: set when the part is an
+  # X Article.
   class Part < Model
-    fields :text, :media_ids
+    fields :text, :media_ids, article: Article
   end
 
   # A post's result on one account.
@@ -43,9 +62,9 @@ module SocialMCP
            :attempts, :next_attempt_at, :published_at, parts: Part
   end
 
-  # A post and its result on each network. +updated_at+ is the last time anything about it changed
-  # (edited, moved, published, failed...). +created_via+ is where it was made: api, mcp, dashboard,
-  # cli, n8n, make...
+  # A post and its result on each network. +kind+ is post, thread or article. +updated_at+ is the
+  # last time anything about it changed (edited, moved, published, failed...). +created_via+ is where
+  # it was made: api, mcp, dashboard, cli, n8n, make...
   class Post < Model
     fields :id, :status, :kind, :scheduled_at, :slot_at, :split_from, :published_at, :updated_at, :created_via,
            :created_by_agent, :needs_approval, parts: Part, targets: Target

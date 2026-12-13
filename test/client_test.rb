@@ -262,6 +262,104 @@ class ResourcesTest < ClientTestCase
     )
   end
 
+  def test_publishes_an_x_article_the_title_and_cover_go_beside_the_markdown_text
+    sent = { "text" => "# Why\n\nIt was **slow**.",
+             "article" => { "title" => "How we cut our build time in half", "cover" => "med_cover" } }
+    @api.on("POST", "/api/v1/posts",
+            { status: 201, body: post_json(kind: "article", parts: [sent.merge("mediaIds" => ["med_cover"])]) })
+    created = @client.posts.create(
+      text: "# Why\n\nIt was **slow**.",
+      article: { title: "How we cut our build time in half", cover: "med_cover" },
+      networks: %w[x], idempotency_key: "k"
+    )
+
+    assert_equal sent.merge("networks" => ["x"], "idempotencyKey" => "k"), seen[0].json
+    assert_equal "article", created.kind
+    article = created.parts[0].article
+
+    assert_instance_of SocialMCP::Article, article
+    assert_equal "How we cut our build time in half", article.title
+    assert_equal "med_cover", article.cover
+    assert_equal ["med_cover"], created.parts[0].media_ids
+    assert_equal({ title: "How we cut our build time in half", cover: "med_cover" }, created.to_h[:parts][0][:article])
+  end
+
+  def test_an_article_without_a_cover_sends_no_cover_and_no_article_is_left_out
+    @api.on("POST", "/api/v1/posts", { status: 201, body: post_json })
+    @client.posts.create(text: "Body", article: { title: "No cover", cover: nil }, idempotency_key: "k")
+    @client.posts.create(text: "Body", article: { title: "No cover" }, idempotency_key: "k")
+    @client.posts.create(text: "A plain post", article: nil, idempotency_key: "k")
+
+    assert_equal '{"text":"Body","article":{"title":"No cover"},"idempotencyKey":"k"}', seen[0].body
+    assert_equal seen[0].body, seen[1].body
+    assert_equal '{"text":"A plain post","idempotencyKey":"k"}', seen[2].body
+  end
+
+  def test_edits_an_article_on_its_part_and_gives_another_network_its_own_version
+    answer = post_json(
+      kind: "article", parts: [{ text: "Shorter.", article: { title: "A new title" } }],
+      targets: [{ id: "tgt_1", network: "x", parts: [{ text: "Shorter.", article: { title: "A new title" } }] },
+                { id: "tgt_2", network: "linkedin", parts: [{ text: "We wrote it up on X." }] }]
+    )
+    @api.on("PATCH", "/api/v1/posts/pst_1", { body: answer })
+    edited = @client.posts.update(
+      "pst_1",
+      parts: [{ text: "Shorter.", article: { title: "A new title" } }],
+      overrides: { linkedin: [{ text: "We wrote it up on X." }] }
+    )
+
+    assert_equal(
+      { "parts" => [{ "text" => "Shorter.", "article" => { "title" => "A new title" } }],
+        "overrides" => { "linkedin" => [{ "text" => "We wrote it up on X." }] } },
+      seen[0].json
+    )
+    assert_equal "A new title", edited.parts[0].article.title
+    assert_nil edited.parts[0].article.cover
+    assert_equal "A new title", edited.targets[0].parts[0].article.title
+    assert_nil edited.targets[1].parts[0].article
+  end
+
+  def test_a_part_read_from_a_post_can_be_sent_back_with_its_article
+    @api.on("GET", "/api/v1/posts/pst_1",
+            { body: post_json(kind: "article", parts: [{ text: "Body", mediaIds: ["med_c"],
+                                                         article: { title: "Title", cover: "med_c" } }]) })
+    @api.on("POST", "/api/v1/posts", { status: 201, body: post_json })
+    @client.posts.create(parts: @client.posts.get("pst_1").parts, networks: %w[x], idempotency_key: "k")
+
+    assert_equal(
+      { "parts" => [{ "text" => "Body", "mediaIds" => ["med_c"],
+                      "article" => { "title" => "Title", "cover" => "med_c" } }],
+        "networks" => ["x"], "idempotencyKey" => "k" },
+      seen[1].json
+    )
+  end
+
+  def test_networks_say_whether_they_take_articles_and_documents_and_x_accounts_whether_they_allow_articles
+    @api.on("GET", "/api/v1/networks", { body: { networks: [
+              { id: "x", characterLimit: 280, threads: true, maxImages: 4, documents: false, articles: true },
+              { id: "linkedin", characterLimit: 3000, threads: false, maxImages: 20, documents: true, articles: false },
+              { id: "old", characterLimit: 500 }
+            ] } })
+    @api.on("GET", "/api/v1/accounts", { body: { accounts: [
+              { id: "acc_1", network: "x",
+                x: { subscription: "premium", longPosts: "auto", allowsLongPosts: true, allowsArticles: true } },
+              { id: "acc_2", network: "linkedin", x: nil }
+            ] } })
+    x, linkedin, old = @client.networks.list
+
+    assert x.articles
+    refute x.documents
+    assert linkedin.documents
+    refute linkedin.articles
+    assert_nil old.articles, "a server that doesn't send the field yet"
+    assert_nil old.documents
+    on_x, on_linkedin = @client.accounts.list
+
+    assert on_x.x.allows_articles
+    assert_predicate on_x.x, :allows_articles?
+    assert_nil on_linkedin.x
+  end
+
   # Leaving accounts out means "default networks" / "every connected account": an empty list must
   # reach the API as [] (which it refuses), never be dropped.
   def test_sends_an_empty_account_list_as_is_so_it_never_means_every_account

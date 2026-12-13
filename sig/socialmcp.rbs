@@ -53,6 +53,7 @@ module SocialMCP
 
   module Util
     ID_KEYED: Array[String]
+    OMIT_NIL: Array[String]
 
     def self?.camelize: (String | Symbol key) -> String
     def self?.underscore: (String | Symbol key) -> String
@@ -99,6 +100,9 @@ module SocialMCP
     def character_limit: () -> Integer
     def threads: () -> bool
     def max_images: () -> Integer
+    # nil from a server that doesn't send them yet
+    def documents: () -> bool?
+    def articles: () -> bool?
   end
 
   class Settings < Model
@@ -138,9 +142,16 @@ module SocialMCP
     def account_ids: () -> Array[String]
   end
 
+  # Makes a part an X Article: a long-form post with a title. The part's text is its body in Markdown.
+  class Article < Model
+    def title: () -> String
+    def cover: () -> String?
+  end
+
   class Part < Model
     def text: () -> String
     def media_ids: () -> Array[String]?
+    def article: () -> Article?
   end
 
   class Target < Model

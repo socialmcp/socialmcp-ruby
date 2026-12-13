@@ -92,6 +92,22 @@ from_link = client.media.create(url: "https://example.com/launch.mp4")
 
 `media.upload` takes a path, a `Pathname`, an `IO`/`File`/`StringIO`, or a Rails upload (`params[:file]`).
 
+### An X Article
+
+A long-form post with a title, written in Markdown: headings, bold, lists, quotes, code blocks, tables and images. Articles go to X only, on accounts with X Premium.
+
+```ruby
+cover = client.media.upload("cover.png")
+
+client.posts.create(
+  article: { title: "How we cut our build time in half", cover: cover.id }, # cover is optional
+  text: "## The problem\n\nOur CI took **22 minutes**.\n\n- Cache the dependencies\n- Split the test suite",
+  networks: %w[x]
+)
+```
+
+To put an uploaded image in the body, give it a line of its own: `![What it shows](#{image.id} "Caption")`. `accounts.list` says which X accounts can publish Articles (`account.x.allows_articles`).
+
 ### A different version for each network
 
 ```ruby
